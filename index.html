@@ -47,7 +47,7 @@ const app = document.getElementById('app');
 let cfg;
 
 async function load() {
-  try { cfg = await (await fetch(ENDPOINT + '?tenant=' + encodeURIComponent(TENANT) + '&a=config')).json(); } catch (e) { cfg = { ok: false }; }
+  try { cfg = await (await fetch(ENDPOINT + '?tenant=' + encodeURIComponent(TENANT) + '&a=config' + (params.get('f') ? '&f=' + encodeURIComponent(params.get('f')) : ''))).json(); } catch (e) { cfg = { ok: false }; }
   if (!cfg.ok) return app.replaceChildren(el('p', { textContent: 'This form isn’t available right now.' }));
   if (typeof cfg.now === 'number') SKEW = cfg.now - Date.now();
   params.get('p') === 'data' ? renderData() : params.get('p') === 'request' ? renderRequest() : params.get('p') === 'correct' ? renderCorrect() : params.get('p') === 'choices' ? renderChoices() : params.get('p') === 'download' ? renderDownload() : params.get('p') === 'delete' ? renderDelete() : render();
@@ -112,11 +112,16 @@ function render() {
       fields, config_version: cfg.version, t: stamp(startedAt), hp: form.elements.website.value,
       consents: consents.filter(p => form.elements['c_' + p.purpose_id].checked).map(p => p.purpose_id),
       age_ok: form.elements.age ? form.elements.age.checked : false,
-      source: params.get('s') || '', page_url: location.href, referrer: document.referrer,
+      source: params.get('s') || params.get('utm_source') || '', form: params.get('f') || '', campaign: params.get('c') || params.get('utm_campaign') || '',
+      page_url: location.href, referrer: document.referrer,
     };
     await hold(startedAt);
     const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify(Object.assign({ tenant: TENANT }, body)) }).then(r => r.json()).catch(() => ({ ok: false, error: 'network' }));
-    if (res.ok) { app.replaceChildren(el('p', { textContent: res.message || 'Thanks.' })); return; }
+    if (res.ok) {
+      app.replaceChildren(el('p', { textContent: res.message || 'Thanks.' }),
+        ...(res.ref ? [el('p', { className: 'mut', textContent: 'Your reference: ' + res.ref + '. Quote it if you ever ask us about your choices.' })] : []));
+      return;
+    }
     msg.className = 'err';
     msg.textContent = ERR[res.error] || (String(res.error).startsWith('missing:') ? 'Please fill in the required fields.' : 'Something went wrong. Please try again.');
     btn.disabled = false; btn.textContent = label;
