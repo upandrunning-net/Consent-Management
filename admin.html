@@ -32,6 +32,22 @@ code{word-break:break-all}
 .note{border-left:4px solid var(--ac);padding:8px 12px;margin:12px 0}
 details{border:1px solid var(--bd);border-radius:8px;padding:8px 12px;margin:12px 0}summary{cursor:pointer;font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 14px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 6px;border-bottom:1px solid var(--bd)}
+.tab{margin:0;background:transparent;color:var(--fg);border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 14px;font-weight:600}
+.tab[aria-selected=true]{border-bottom-color:var(--ac);color:var(--ac)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.kpi,.card{border:1px solid var(--bd);border-radius:12px;padding:14px 16px}
+.kpi-num{font-size:30px;font-weight:700;line-height:1.1}.kpi-label{font-weight:600;margin-top:4px}.kpi-sub{font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:12px 0}
+.card h3{margin-top:0}.card p{margin:8px 0}
+.badge{display:inline-block;padding:3px 12px;border-radius:99px;border:2px solid currentColor;font-weight:700}
+.chart{width:100%;height:auto;max-height:240px}.chart .axis{stroke:var(--bd);stroke-width:1}.chart text{fill:var(--mut);font-size:11px}
+.chart .l-views{stroke:var(--ac)}.chart .l-signups{stroke:var(--ok)}
+.legend{font-size:13px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 2px 0 8px}.dot-views{background:var(--ac)}.dot-signups{background:var(--ok)}
+.bars{display:grid;gap:8px}.bar{display:grid;grid-template-columns:minmax(70px,28%) 1fr auto;gap:8px;align-items:center;font-size:14px}
+.bar-track{display:flex;height:14px;background:var(--bd);border-radius:7px;overflow:hidden}.bar-fill{display:block;height:100%}
+.seg-a{background:var(--ac)}.seg-b{background:var(--mut)}.bar-num{color:var(--mut);font-size:13px;white-space:nowrap}
+.linkout{display:block;padding:8px 10px;border:1px solid var(--bd);border-radius:8px}
 </style>
 </head>
 <body>
@@ -176,6 +192,30 @@ async function api(action, params = {}, body) {
   return res.json().catch(() => ({ ok: false, error: 'server' }));
 }
 
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(SVGNS, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); kids.forEach(k => e.append(k)); return e; };
+const svgText = (attrs, text) => { const t = svgEl('text', attrs); t.textContent = text; return t; };
+function lineChart(series) {                               // two lines, plain SVG: no chart library, nothing to load
+  const W = 640, H = 200, L = 38, B = 22, T = 10, R = 8;
+  const max = Math.max(1, ...series.map(p => Math.max(p.views, p.signups)));
+  const x = i => L + (series.length < 2 ? 0 : (i * (W - L - R)) / (series.length - 1)), y = v => T + (H - T - B) * (1 - v / max);
+  const line = (key, cls) => svgEl('polyline', { class: cls, fill: 'none', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', points: series.map((p, i) => x(i).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' ') });
+  const title = svgEl('title'); title.textContent = 'Form views and sign-ups per day';
+  return svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Form views and sign-ups per day', class: 'chart' }, title,
+    svgEl('line', { x1: L, y1: H - B, x2: W - R, y2: H - B, class: 'axis' }), svgEl('line', { x1: L, y1: T, x2: L, y2: H - B, class: 'axis' }),
+    svgText({ x: L - 6, y: T + 8, 'text-anchor': 'end' }, String(max)), svgText({ x: L - 6, y: H - B, 'text-anchor': 'end' }, '0'),
+    svgText({ x: L, y: H - 6 }, series.length ? series[0].d : ''), svgText({ x: W - R, y: H - 6, 'text-anchor': 'end' }, series.length ? series[series.length - 1].d : ''),
+    line('views', 'l-views'), line('signups', 'l-signups'));
+}
+function barRows(items, o) {
+  if (!items.length) return el('p', { className: 'mut', textContent: 'No data yet.' });
+  const max = Math.max(1, ...items.map(i => o.size(i)));
+  return el('div', { className: 'bars' }, items.map(i => el('div', { className: 'bar' }, el('span', { textContent: o.name(i) }),
+    el('span', { className: 'bar-track' }, ...o.segments(i).map(([cls, v]) => el('span', { className: 'bar-fill ' + cls, style: 'width:' + (v > 0 ? Math.max(2, (v / max) * 100) : 0) + '%' }))),
+    el('span', { className: 'bar-num', textContent: o.text(i) }))));
+}
+const kpi = (num, label, sub) => el('div', { className: 'kpi' }, el('div', { className: 'kpi-num', textContent: String(num) }), el('div', { className: 'kpi-label', textContent: label }), sub ? el('div', { className: 'kpi-sub mut', textContent: sub }) : null);
+const card = (title, ...kids) => el('div', { className: 'card' }, el('h3', { textContent: title }), ...kids);
 const PURPOSES = [['P1', 'Email marketing', true], ['P4', 'Email newsletter', true], ['P5', 'Promotions', true], ['P2', 'SMS marketing', false], ['P3', 'WhatsApp updates', false]];
 const FIELDS = [['surname', 'Surname'], ['company', 'Company'], ['job_title', 'Job title'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp number'], ['province', 'Province'], ['heard_about', 'How did you hear about us?'], ['message', 'Message']];
 const IDENTITY = [['responsible_party_legal_name', 'Legal name', ''], ['privacy_notice_url', 'Privacy notice address (https://…)', ''], ['request_contact_email', 'Privacy contact email', ''],
@@ -231,7 +271,7 @@ async function dash(note) {
   const newco = ['newco_super', 'newco_support'].includes(me.role);
   const scope = el('select', { 'aria-label': 'Client' }, newco ? el('option', { value: 'all', textContent: 'All clients' }) : null,
     me.tenants.map(t => el('option', { value: t.slug, textContent: t.name })));
-  const healthBox = el('div'), detailsBox = el('div'), membersBox = el('div'), logBox = el('div'), msg = el('p', { role: 'status' });
+  const dashBox = el('div'), formsBox = el('div'), healthBox = el('div'), detailsBox = el('div'), membersBox = el('div'), logBox = el('div'), msg = el('p', { role: 'status' });
   const isSuper = me.role === 'newco_super';
   const flash = (text, bad) => { msg.className = bad ? 'err' : 'ok'; msg.textContent = text; };
   const table = (heads, rows) => el('div', { className: 'wrap' }, el('table', {}, el('thead', {}, el('tr', {}, heads.map(h => el('th', { textContent: h })))), el('tbody', {}, rows)));
@@ -305,7 +345,148 @@ async function dash(note) {
     }
     detailsBox.replaceChildren(...parts);
   }
-  const refresh = async () => { await loadHealth(); await loadDetails(); if (canMembers) await loadMembers(); if (canLog) await loadLog(); };
+  // ---------- dashboard ----------
+  const period = el('select', { 'aria-label': 'Period' }, [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']].map(([v, t]) => el('option', { value: v, textContent: t })));
+  period.value = '30'; period.onchange = () => loadDashboard();
+  async function loadDashboard() {
+    const r = await api('dashboard', { tenant: scope.value, days: period.value });
+    if (!r.ok) return dashBox.replaceChildren(el('p', { className: 'err', textContent: 'You cannot view the dashboard for this selection.' }));
+    const ts = r.tenants, one = scope.value !== 'all', days = r.days;
+    if (!ts.length) return dashBox.replaceChildren(el('p', { className: 'mut', textContent: 'No clients to show yet.' }));
+    const sum = k => ts.reduce((a, t) => a + (t[k] || 0), 0), total = o => Object.values(o || {}).reduce((a, n) => a + Number(n), 0);
+    const series = ts[0].series.map((p, i) => ({ d: p.d, views: ts.reduce((a, t) => a + t.series[i].views, 0), signups: ts.reduce((a, t) => a + t.series[i].signups, 0) }));
+    const merge = (key, name) => { const m = {}; ts.forEach(t => (t[key] || []).forEach(x => { const k = x[name]; m[k] = m[k] || { [name]: k, views: 0, signups: 0 }; m[k].views += x.views; m[k].signups += x.signups; }));
+      return Object.values(m).sort((a, b) => b.signups - a.signups || b.views - a.views).slice(0, 8); };
+    const views = sum('views'), signups = sum('signups'), bad = ts.filter(t => t.health.status !== 'ok');
+    const choices = {}; ts.forEach(t => ((t.mon && t.mon.choices) || []).forEach(c => { choices[c.purpose] = choices[c.purpose] || { purpose: c.purpose, active: 0, withdrawn: 0 }; choices[c.purpose].active += c.active; choices[c.purpose].withdrawn += c.withdrawn; }));
+    const activeConsents = Object.values(choices).reduce((a, c) => a + c.active, 0);
+    const ev = {}; ts.forEach(t => Object.entries((t.mon && t.mon.events_7d) || {}).forEach(([k, v]) => { ev[k] = (ev[k] || 0) + Number(v); }));
+    const req = {}; ts.forEach(t => Object.entries(t.requests || {}).forEach(([k, v]) => { req[k] = (req[k] || 0) + Number(v); }));
+    const kpis = el('div', { className: 'kpis' }, kpi(views, 'Form views', 'last ' + days + ' days'), kpi(signups, 'Sign-ups'), kpi(views ? Math.round((signups / views) * 100) + '%' : '–', 'Views to sign-ups'),
+      kpi(sum('new_people'), 'New people'), kpi(activeConsents, 'Active consents', 'across all choices'), kpi(sum('withdrawals'), 'Withdrawals'), kpi(total(req), 'Data requests'));
+    const ledger = one
+      ? card('Ledger', el('p', {}, el('span', { className: 'badge ' + (ts[0].health.status === 'ok' ? 'ok' : 'err'), textContent: ts[0].health.status === 'ok' ? 'Verified' : 'Needs attention' })),
+          el('p', { className: 'mut', textContent: 'Last clean check ' + when(ts[0].mon && ts[0].mon.anchor.last_ok_at) + '. ' + ((ts[0].mon && ts[0].mon.ledger.total) || 0) + ' events recorded.' }),
+          ts[0].health.reasons.length ? el('ul', {}, ts[0].health.reasons.map(x => el('li', { textContent: x }))) : el('p', { className: 'mut', textContent: 'No warnings.' }))
+      : card('Ledger', el('p', {}, el('span', { className: 'badge ' + (bad.length ? 'err' : 'ok'), textContent: bad.length ? bad.length + ' of ' + ts.length + ' need attention' : 'All verified' })),
+          bad.length ? el('ul', {}, bad.map(t => el('li', { textContent: t.name + ': ' + t.health.reasons.join(', ') }))) : el('p', { className: 'mut', textContent: 'Every client’s daily check is current.' }));
+    const matrix = card('Activity', table(['Item', 'Count'], [['Consents given', sum('grants')], ['Consents withdrawn', sum('withdrawals')], ['Downloads', req.access || 0], ['Corrections', req.correct || 0], ['Deletions', req.delete || 0]]
+      .concat([['Emails that failed to send (7 days)', ev.email_failed || 0], ['Requests held back by the limits (7 days)', ev.rate_limited || 0], ['Automated submissions dropped (7 days)', ev.bot_dropped || 0], ['Server errors (7 days)', ev.server_error || 0]])
+      .map(p => el('tr', {}, el('td', { textContent: p[0] }), el('td', { textContent: String(p[1]) })))));
+    const bySource = barRows(merge('by_source', 'source'), { name: i => i.source, size: i => i.signups, segments: i => [['seg-a', i.signups]], text: i => i.signups + ' sign-ups · ' + i.views + ' views' });
+    const byForm = barRows(merge('by_form', 'form'), { name: i => i.form, size: i => i.signups, segments: i => [['seg-a', i.signups]], text: i => i.signups + ' sign-ups · ' + i.views + ' views' });
+    const byCampaign = barRows(merge('by_campaign', 'campaign'), { name: i => i.campaign, size: i => i.signups, segments: i => [['seg-a', i.signups]], text: i => i.signups + ' sign-ups · ' + i.views + ' views' });
+    const byChoice = barRows(Object.values(choices), { name: i => i.purpose, size: i => i.active + i.withdrawn, segments: i => [['seg-a', i.active], ['seg-b', i.withdrawn]], text: i => i.active + ' active · ' + i.withdrawn + ' withdrawn' });
+    const clients = one ? null : card('Clients', table(['Client', 'Status', 'Views', 'Sign-ups', 'Last ledger check'], ts.map(t => el('tr', {}, el('td', { textContent: t.name }),
+      el('td', {}, chip(t.health)), el('td', { textContent: String(t.views) }), el('td', { textContent: String(t.signups) }), el('td', { textContent: when(t.mon && t.mon.anchor.last_ok_at) })))));
+    dashBox.replaceChildren(el('div', { className: 'row' }, el('div', {}, el('label', { textContent: 'Period' }), period)), kpis,
+      card('Views and sign-ups per day (UTC)', lineChart(series), el('p', { className: 'legend mut' }, el('span', { className: 'dot dot-views' }), ' Form views  ', el('span', { className: 'dot dot-signups' }), ' Sign-ups')),
+      el('div', { className: 'cards' }, ledger, card('Sign-ups by source', bySource), card('Sign-ups by form', byForm), card('Sign-ups by campaign', byCampaign), card('Choices by purpose', byChoice), matrix), ...(clients ? [clients] : []),
+      el('p', { className: 'mut', textContent: 'Form views are page loads counted without cookies or any personal data, so they are not unique visitors.' }));
+  }
+
+  // ---------- forms setup: the questions library, forms, and the link builder ----------
+  const TYPE = { text: 'Short text', select: 'Choice list', textarea: 'Long text' };
+  const problems = u => el('div', {}, el('p', { className: 'err', textContent: u.error === 'forbidden' ? 'You are not allowed to do that.' : u.problems && u.problems.length ? 'Please fix the following:' : 'Something went wrong. Please try again.' }),
+    u.problems && u.problems.length ? el('ul', {}, u.problems.map(p => el('li', { className: 'err', textContent: p }))) : null);
+  async function loadForms() {
+    if (scope.value === 'all') return formsBox.replaceChildren(el('p', { className: 'mut', textContent: 'Choose a client above to set up its forms.' }));
+    const r = await api('forms_config', { tenant: scope.value });
+    if (!r.ok) return formsBox.replaceChildren(el('p', { className: 'err', textContent: 'You cannot view forms for this selection.' }));
+    const c = r.config, canForms = r.can_edit_forms, canQ = r.can_edit_questions;
+    const live = c.forms.filter(f => f.status === 'active');
+    const labelOf = id => (c.fields.find(f => f.field_id === id) || {}).label || id, purposeOf = id => (c.purposes.find(p => p.purpose_id === id) || {}).purpose || id;
+    const linkFor = (form, source, campaign) => { let u; try { u = new URL(c.form_url); } catch (e) { u = new URL(location.origin + '/'); }
+      u.searchParams.set('t', c.slug); if (form) u.searchParams.set('f', form); if (source) u.searchParams.set('s', source); if (campaign) u.searchParams.set('c', campaign); return u.toString(); };
+    const copy = text => { if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => flash('Copied.'), () => flash('Select the link and copy it.', true)); else flash('Select the link and copy it.', true); };
+    const qEditor = el('div'), fEditor = el('div');
+
+    function questionForm(f) {
+      const label = el('input', { type: 'text', value: f ? f.label : '', 'aria-label': 'Question label' });
+      const type = el('select', { 'aria-label': 'Question type', disabled: !!f }, Object.entries(TYPE).map(([v, t]) => el('option', { value: v, textContent: t })));
+      if (f) type.value = f.type;
+      const opts = el('textarea', { rows: 4, 'aria-label': 'Choices, one per line', value: f && f.type === 'select' ? f.options.split(';').join('\n') : '' });
+      const optsBox = el('div', {}, el('label', { textContent: 'Choices (one per line)' }), opts);
+      const req = el('input', { type: 'checkbox', checked: !!(f && f.required), 'aria-label': 'Required' }), help = el('input', { type: 'text', value: f ? f.help_text : '', 'aria-label': 'Help text' });
+      const onDef = el('input', { type: 'checkbox', 'aria-label': 'Show on the standard form' }), out = el('div', { role: 'alert' });
+      const btn = el('button', { type: 'submit', textContent: f ? 'Save question' : 'Add question' });
+      const sync = () => { optsBox.hidden = type.value !== 'select'; }; type.onchange = sync; sync();
+      const form = el('form', { className: 'wide' }, el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Question' }), label), el('div', {}, el('label', { textContent: 'Type' }), type), el('div', {}, el('label', { textContent: 'Help text (optional)' }), help)),
+        optsBox, el('label', { className: 'chk' }, req, 'Required'), f ? null : el('label', { className: 'chk' }, onDef, 'Show on the standard form'),
+        el('p', { className: 'mut', textContent: 'Do not ask for special personal information (health, religion, race, ID numbers, children). Those are refused.' }), btn, out);
+      form.onsubmit = async ev => {
+        ev.preventDefault(); btn.disabled = true; out.replaceChildren();
+        const options = type.value === 'select' ? opts.value.split('\n').map(x => x.trim()).filter(Boolean) : [];
+        const body = f ? { tenant: scope.value, field_id: f.field_id, label: label.value, required: req.checked, help: help.value, options: f.type === 'select' ? options : undefined }
+          : { tenant: scope.value, label: label.value, type: type.value, required: req.checked, help: help.value, options, on_default: onDef.checked };
+        const u = await api(f ? 'field_update' : 'field_create', {}, body);
+        if (u.ok) { flash(f ? 'Question saved.' : 'Question added.'); loadForms(); return; }
+        btn.disabled = false; out.append(problems(u));
+      };
+      return form;
+    }
+
+    const qRows = c.fields.map(f => {
+      const fixed = ['name', 'email'].includes(f.field_id);
+      const tick = el('input', { type: 'checkbox', checked: f.on_default, disabled: !canQ || fixed, 'aria-label': 'On the standard form: ' + f.label });
+      tick.onchange = async () => { const u = await api('field_update', {}, { tenant: scope.value, field_id: f.field_id, on_default: tick.checked }); flash(u.ok ? 'Saved.' : 'You are not allowed to do that.', !u.ok); loadForms(); };
+      const actions = fixed ? 'Always asked' : canQ ? el('span', {}, el('button', { type: 'button', className: 'plain', textContent: 'Edit', onclick: () => { qEditor.replaceChildren(el('h3', { textContent: 'Edit question' }), questionForm(f)); } }), ' ',
+        el('button', { type: 'button', className: 'plain', textContent: 'Retire', onclick: async () => {
+          if (!window.confirm('Retire “' + f.label + '”? It will never be asked again. Answers already given are kept.')) return;
+          const u = await api('field_archive', {}, { tenant: scope.value, field_id: f.field_id }); flash(u.ok ? 'Question retired.' : (u.problems && u.problems[0]) || 'You are not allowed to do that.', !u.ok); loadForms(); } })) : '';
+      return el('tr', {}, el('td', { textContent: f.label }), el('td', { textContent: TYPE[f.type] || f.type }), el('td', { textContent: f.required ? 'Yes' : '' }), el('td', {}, tick), el('td', {}, actions));
+    });
+
+    function formForm(f) {
+      const name = el('input', { type: 'text', value: f ? f.name : '', 'aria-label': 'Form name' }), slug = el('input', { type: 'text', value: f ? f.slug : '', disabled: !!f, 'aria-label': 'Form short name', autocomplete: 'off' });
+      let touched = !!f; slug.oninput = () => { touched = true; };
+      name.oninput = () => { if (!touched) slug.value = name.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 31); };
+      const title = el('input', { type: 'text', value: f ? f.title : '', 'aria-label': 'Heading' }), intro = el('input', { type: 'text', value: f ? f.intro_text : '', 'aria-label': 'Intro text' }), success = el('input', { type: 'text', value: f ? f.success_message : '', 'aria-label': 'Thank-you text' });
+      const pBoxes = c.purposes.map(p => { const b = el('input', { type: 'checkbox', checked: !!(f && f.purposes.includes(p.purpose_id)) }); return { id: p.purpose_id, b, node: el('label', { className: 'chk' }, b, el('span', {}, el('b', { textContent: p.purpose }), ' ', el('span', { className: 'mut', textContent: p.wording }))) }; });
+      const qBoxes = c.fields.filter(x => !['name', 'email'].includes(x.field_id)).map(q => { const b = el('input', { type: 'checkbox', checked: !!(f && f.fields.includes(q.field_id)) }); return { id: q.field_id, b, node: el('label', { className: 'chk' }, b, q.label) }; });
+      const out = el('div', { role: 'alert' }), btn = el('button', { type: 'submit', textContent: f ? 'Save form' : 'Create form' });
+      const form = el('form', { className: 'wide' }, el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Form name' }), name), el('div', {}, el('label', { textContent: 'Short name (used in the link)' }), slug),
+        el('div', {}, el('label', { textContent: 'Heading (optional)' }), title), el('div', {}, el('label', { textContent: 'Intro text (optional)' }), intro), el('div', {}, el('label', { textContent: 'Thank-you text (optional)' }), success)),
+        el('h3', { textContent: 'Consent choices this form offers' }), c.purposes.length ? el('div', {}, pBoxes.map(x => x.node)) : el('p', { className: 'mut', textContent: 'This client has no marketing purposes switched on.' }),
+        el('h3', { textContent: 'Questions (name and email are always asked)' }), el('div', { className: 'grid' }, qBoxes.map(x => x.node)), btn, out);
+      form.onsubmit = async ev => {
+        ev.preventDefault(); btn.disabled = true; out.replaceChildren();
+        const u = await api('form_save', {}, { tenant: scope.value, slug: slug.value.trim(), name: name.value.trim(), purposes: pBoxes.filter(x => x.b.checked).map(x => x.id),
+          fields: qBoxes.filter(x => x.b.checked).map(x => x.id), title: title.value, intro: intro.value, success: success.value });
+        if (u.ok) { flash('Form saved.'); loadForms(); return; }
+        btn.disabled = false; out.append(problems(u));
+      };
+      return form;
+    }
+
+    const std = card('Standard form (the link with no form name)', el('p', { textContent: 'Asks: Name, Email' + c.fields.filter(f => f.on_default && !['name', 'email'].includes(f.field_id)).map(f => ', ' + f.label).join('') }),
+      el('p', { textContent: 'Consent choices: ' + (c.purposes.map(p => p.purpose).join(', ') || 'none') }), el('p', { className: 'mut' }, 'Link: ', el('code', { textContent: linkFor('') })));
+    const cards = live.map(f => card(f.name, el('p', { className: 'mut' }, 'Link: ', el('code', { textContent: linkFor(f.slug) })),
+      el('p', { textContent: 'Asks: Name, Email' + f.fields.map(id => ', ' + labelOf(id)).join('') }), el('p', { textContent: 'Consent choices: ' + f.purposes.map(purposeOf).join(', ') }),
+      el('p', {}, el('button', { type: 'button', className: 'plain', textContent: 'Copy link', onclick: () => copy(linkFor(f.slug)) }),
+        canForms ? [' ', el('button', { type: 'button', className: 'plain', textContent: 'Edit', onclick: () => { fEditor.replaceChildren(el('h3', { textContent: 'Edit form' }), formForm(f)); } }), ' ',
+          el('button', { type: 'button', className: 'plain', textContent: 'Archive', onclick: async () => {
+            if (!window.confirm('Archive “' + f.name + '”? Its link will stop working. Past sign-ups are kept.')) return;
+            const u = await api('form_archive', {}, { tenant: scope.value, slug: f.slug }); flash(u.ok ? 'Form archived.' : 'You are not allowed to do that.', !u.ok); loadForms(); } })] : null)));
+
+    const fSel = el('select', { 'aria-label': 'Form' }, el('option', { value: '', textContent: 'Standard form' }), live.map(f => el('option', { value: f.slug, textContent: f.name })));
+    const sSel = el('select', { 'aria-label': 'Source' }, el('option', { value: '', textContent: 'No source' }), c.surfaces.map(s => el('option', { value: s.source_id, textContent: s.label })));
+    const cIn = el('input', { type: 'text', 'aria-label': 'Campaign tag', placeholder: 'e.g. spring26', autocomplete: 'off' }), linkOut = el('code', { className: 'linkout' });
+    const upd = () => { linkOut.textContent = linkFor(fSel.value, sSel.value, cIn.value.toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 40)); };
+    [fSel, sSel].forEach(x => { x.onchange = upd; }); cIn.oninput = upd; upd();
+
+    formsBox.replaceChildren(
+      el('h2', { textContent: 'Questions library' }), el('p', { className: 'mut', textContent: 'The questions a form can pick from. Tick “On the standard form” to ask one on the link with no form name.' }),
+      table(['Question', 'Type', 'Required', 'On the standard form', ''], qRows), qEditor,
+      canQ ? el('details', {}, el('summary', { textContent: 'Add a question' }), questionForm(null)) : el('p', { className: 'mut', textContent: 'Only a super admin can add or change questions.' }),
+      el('h2', { textContent: 'Forms' }), std, ...cards, fEditor,
+      canForms ? el('details', {}, el('summary', { textContent: 'New form' }), formForm(null)) : el('p', { className: 'mut', textContent: 'You can look at the forms but not change them.' }),
+      el('h2', { textContent: 'Link builder' }), el('p', { className: 'mut', textContent: 'Tag a link so you can see which form, platform and campaign each sign-up came from.' }),
+      el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Form' }), fSel), el('div', {}, el('label', { textContent: 'Source' }), sSel), el('div', {}, el('label', { textContent: 'Campaign tag' }), cIn)),
+      el('p', {}, linkOut), el('p', {}, el('button', { type: 'button', className: 'plain', textContent: 'Copy link', onclick: () => copy(linkOut.textContent) })));
+  }
+
+
   async function resetMfa(m) {
     if (!window.confirm('Reset the authenticator for ' + m.email + '? They will be asked to set up a new one the next time they sign in.')) return;
     const r = await api('member_reset_mfa', {}, { id: m.id });
@@ -338,6 +519,25 @@ async function dash(note) {
     if (r.ok) aEmail.value = '';
     refresh();
   };
+  // ---------- tabs ----------
+  const TABS = [['dashboard', 'Dashboard', true], ['forms', 'Forms', true], ['clients', 'Clients', true], ['team', 'Team', canMembers], ['activity', 'Activity', canLog]].filter(t => t[2]);
+  const sections = {
+    dashboard: el('div', {}, dashBox, el('h2', { textContent: 'Health' }), healthBox),
+    forms: el('div', {}, formsBox),
+    clients: el('div', {}, el('h2', { textContent: 'Client details' }), detailsBox, isSuper ? newClientPanel(n => dash(n)) : null),
+    team: el('div', {}, el('h2', { textContent: 'Members' }), membersBox, addForm),
+    activity: el('div', {}, el('h2', { textContent: 'Access log' }), logBox),
+  };
+  const LOAD = { dashboard: async () => { await loadDashboard(); await loadHealth(); }, forms: loadForms, clients: loadDetails, team: loadMembers, activity: loadLog };
+  const tabBtns = {}; let current = 'dashboard'; const fresh = new Set();
+  const show = k => {
+    current = k;
+    TABS.forEach(([key]) => { sections[key].hidden = key !== k; tabBtns[key].setAttribute('aria-selected', String(key === k)); });
+    if (!fresh.has(k)) { fresh.add(k); LOAD[k](); }
+  };
+  const refresh = () => { fresh.clear(); show(current); };
+  TABS.forEach(([k, l]) => { tabBtns[k] = el('button', { type: 'button', className: 'tab', textContent: l, role: 'tab', onclick: () => show(k) }); });
+  const nav = el('div', { className: 'tabs', role: 'tablist' }, ...TABS.map(([k]) => tabBtns[k]));
   scope.onchange = refresh;
 
   say(el('div', { className: 'top' }, el('div', {}, el('h1', { textContent: 'NewCo admin' }),
@@ -345,15 +545,11 @@ async function dash(note) {
       el('div', {}, el('button', { type: 'button', className: 'plain', textContent: 'Change password', onclick: () => viewNewPassword('change') }), ' ',
         el('button', { type: 'button', className: 'plain', textContent: 'Sign out', onclick: signOut }))),
     el('label', { textContent: 'Client' }), scope, msg,
-    note || null,
-    el('h2', { textContent: 'Health' }), healthBox,
-    el('h2', { textContent: 'Client details' }), detailsBox,
-    isSuper ? newClientPanel(n => dash(n)) : null,
-    canMembers ? el('h2', { textContent: 'Members' }) : null, canMembers ? membersBox : null, canMembers ? addForm : null,
-    canLog ? el('h2', { textContent: 'Access log' }) : null, canLog ? logBox : null,
+    note || null, nav,
+    ...TABS.map(([k]) => sections[k]),
     el('p', { className: 'mut', textContent: 'Everything you do here is recorded in the access log, including refused attempts.' }));
   syncTenant();
-  refresh();
+  show('dashboard');
 }
 
 (async () => {
