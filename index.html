@@ -21,6 +21,7 @@ button{margin-top:18px;width:100%;padding:12px;font:inherit;font-weight:600;colo
 button:disabled{opacity:.6}a{color:var(--ac)}
 @media (prefers-color-scheme:dark){a{color:#9db8ff}}
 #msg{margin-top:12px;font-weight:600}.err{color:var(--err)}
+.btnlink{display:inline-block;margin-top:14px;padding:10px 20px;border-radius:8px;background:var(--ac);color:#fff;font-weight:600;text-decoration:none}
 .note{margin:12px 0;padding:10px 12px;border-left:4px solid var(--ac);font-size:14px}
 .hp{position:absolute;left:-9999px;height:0;overflow:hidden}
 h2{font-size:17px;margin:18px 0 6px}[hidden]{display:none!important}
@@ -33,7 +34,7 @@ td input[type=text],td select,td textarea{margin:0}
 <body>
 <main id="app"><p class="mut">Loading…</p></main>
 <script>
-const ENDPOINT = 'https://huirphsvtugedvcqjdlp.supabase.co/functions/v1/api';       // https://<project-ref>.supabase.co/functions/v1/api
+const ENDPOINT = 'PASTE_API_URL_HERE';       // https://<project-ref>.supabase.co/functions/v1/api
 const TENANT = new URLSearchParams(location.search).get('t') || '';
 const LIMIT_NOTE = 'To protect your information, each email address can make up to 3 requests an hour. If you reach the limit, you can try again in about an hour.';
 let SKEW = 0;                                              // server clock minus this device's clock, so a wrong device clock cannot trip the bot check
@@ -47,7 +48,9 @@ const app = document.getElementById('app');
 let cfg;
 
 async function load() {
-  try { cfg = await (await fetch(ENDPOINT + '?tenant=' + encodeURIComponent(TENANT) + '&a=config' + (params.get('f') ? '&f=' + encodeURIComponent(params.get('f')) : ''))).json(); } catch (e) { cfg = { ok: false }; }
+  // the sign-up page (and only that page) asks for one anonymous view to be counted
+  try { cfg = await (await fetch(ENDPOINT + '?tenant=' + encodeURIComponent(TENANT) + '&a=config' + (params.get('f') ? '&f=' + encodeURIComponent(params.get('f')) : '') +
+    (!params.get('p') ? '&v=1&s=' + encodeURIComponent(params.get('s') || params.get('utm_source') || '') + '&c=' + encodeURIComponent(params.get('c') || params.get('utm_campaign') || '') : ''))).json(); } catch (e) { cfg = { ok: false }; }
   if (!cfg.ok) return app.replaceChildren(el('p', { textContent: 'This form isn’t available right now.' }));
   if (typeof cfg.now === 'number') SKEW = cfg.now - Date.now();
   params.get('p') === 'data' ? renderData() : params.get('p') === 'request' ? renderRequest() : params.get('p') === 'correct' ? renderCorrect() : params.get('p') === 'choices' ? renderChoices() : params.get('p') === 'download' ? renderDownload() : params.get('p') === 'delete' ? renderDelete() : render();
@@ -119,7 +122,8 @@ function render() {
     const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify(Object.assign({ tenant: TENANT }, body)) }).then(r => r.json()).catch(() => ({ ok: false, error: 'network' }));
     if (res.ok) {
       app.replaceChildren(el('p', { textContent: res.message || 'Thanks.' }),
-        ...(res.ref ? [el('p', { className: 'mut', textContent: 'Your reference: ' + res.ref + '. Quote it if you ever ask us about your choices.' })] : []));
+        ...(res.ref ? [el('p', { className: 'mut', textContent: 'Your reference: ' + res.ref + '. Quote it if you ever ask us about your choices.' })] : []),
+        ...(/^https:\/\//.test(s.redirect_url || '') ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', className: 'btnlink', target: '_top' }))] : []));
       return;
     }
     msg.className = 'err';
