@@ -54,8 +54,8 @@ details{border:1px solid var(--bd);border-radius:8px;padding:8px 12px;margin:12p
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-const SUPABASE_URL = 'https://huirphsvtugedvcqjdlp.supabase.co';          // https://<project-ref>.supabase.co
-const PUBLISHABLE_KEY = 'sb_publishable_t0xOUx__TzGIozt0YQ5A3A_ZCrossPC';     // your project's publishable key (public by design)
+const SUPABASE_URL = 'PASTE_SUPABASE_URL_HERE';          // https://<project-ref>.supabase.co
+const PUBLISHABLE_KEY = 'PASTE_PUBLISHABLE_KEY_HERE';     // your project's publishable key (public by design)
 const ADMIN_API = SUPABASE_URL + '/functions/v1/admin';
 
 const app = document.getElementById('app');
@@ -443,16 +443,27 @@ async function dash(note) {
       name.oninput = () => { if (!touched) slug.value = name.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 31); };
       const title = el('input', { type: 'text', value: f ? f.title : '', 'aria-label': 'Heading' }), intro = el('input', { type: 'text', value: f ? f.intro_text : '', 'aria-label': 'Intro text' }), success = el('input', { type: 'text', value: f ? f.success_message : '', 'aria-label': 'Thank-you text' });
       const pBoxes = c.purposes.map(p => { const b = el('input', { type: 'checkbox', checked: !!(f && f.purposes.includes(p.purpose_id)) }); return { id: p.purpose_id, b, node: el('label', { className: 'chk' }, b, el('span', {}, el('b', { textContent: p.purpose }), ' ', el('span', { className: 'mut', textContent: p.wording }))) }; });
-      const qBoxes = c.fields.filter(x => !['name', 'email'].includes(x.field_id)).map(q => { const b = el('input', { type: 'checkbox', checked: !!(f && f.fields.includes(q.field_id)) }); return { id: q.field_id, b, node: el('label', { className: 'chk' }, b, q.label) }; });
+      const qBoxes = c.fields.filter(x => !['name', 'email'].includes(x.field_id)).map(q => {
+        const b = el('input', { type: 'checkbox', checked: !!(f && f.fields.includes(q.field_id)) });
+        const r = el('input', { type: 'checkbox', checked: !!(f && (f.required_extra.includes(q.field_id) || q.required)), disabled: q.required, title: q.required ? 'Always required for this question' : '' });
+        b.onchange = () => { r.disabled = q.required || !b.checked; if (!b.checked) r.checked = q.required; };
+        return { id: q.field_id, b, r, node: el('label', { className: 'chk' }, b, el('span', { textContent: q.label }), ' ', el('label', { className: 'chk', style: 'margin:0 0 0 10px;font-size:13px' }, r, 'Required')) };
+      });
+      const rUrl = el('input', { type: 'text', value: f ? f.redirect_url : '', placeholder: 'https://…', 'aria-label': 'Proceed link (optional)' });
+      const rLabel = el('input', { type: 'text', value: f ? f.redirect_label : '', placeholder: 'e.g. Download the guide', 'aria-label': 'Proceed button label' });
       const out = el('div', { role: 'alert' }), btn = el('button', { type: 'submit', textContent: f ? 'Save form' : 'Create form' });
       const form = el('form', { className: 'wide' }, el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Form name' }), name), el('div', {}, el('label', { textContent: 'Short name (used in the link)' }), slug),
         el('div', {}, el('label', { textContent: 'Heading (optional)' }), title), el('div', {}, el('label', { textContent: 'Intro text (optional)' }), intro), el('div', {}, el('label', { textContent: 'Thank-you text (optional)' }), success)),
         el('h3', { textContent: 'Consent choices this form offers' }), c.purposes.length ? el('div', {}, pBoxes.map(x => x.node)) : el('p', { className: 'mut', textContent: 'This client has no marketing purposes switched on.' }),
-        el('h3', { textContent: 'Questions (name and email are always asked)' }), el('div', { className: 'grid' }, qBoxes.map(x => x.node)), btn, out);
+        el('h3', { textContent: 'Questions (name and email are always asked)' }), el('div', {}, qBoxes.map(x => x.node)),
+        el('h3', { textContent: 'After someone submits (optional)' }), el('p', { className: 'mut', textContent: 'Show a button on the thank-you screen that sends them somewhere, such as a document to download. It is never automatic — the person has to click it.' }),
+        el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Proceed link' }), rUrl), el('div', {}, el('label', { textContent: 'Button label' }), rLabel)),
+        btn, out);
       form.onsubmit = async ev => {
         ev.preventDefault(); btn.disabled = true; out.replaceChildren();
         const u = await api('form_save', {}, { tenant: scope.value, slug: slug.value.trim(), name: name.value.trim(), purposes: pBoxes.filter(x => x.b.checked).map(x => x.id),
-          fields: qBoxes.filter(x => x.b.checked).map(x => x.id), title: title.value, intro: intro.value, success: success.value });
+          fields: qBoxes.filter(x => x.b.checked).map(x => x.id), required_extra: qBoxes.filter(x => x.b.checked && x.r.checked).map(x => x.id),
+          title: title.value, intro: intro.value, success: success.value, redirect_url: rUrl.value.trim(), redirect_label: rLabel.value.trim() });
         if (u.ok) { flash('Form saved.'); loadForms(); return; }
         btn.disabled = false; out.append(problems(u));
       };
