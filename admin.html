@@ -450,20 +450,24 @@ async function dash(note) {
         return { id: q.field_id, b, r, node: el('label', { className: 'chk' }, b, el('span', { textContent: q.label }), ' ', el('label', { className: 'chk', style: 'margin:0 0 0 10px;font-size:13px' }, r, 'Required')) };
       });
       const rUrl = el('input', { type: 'text', value: f ? f.redirect_url : '', placeholder: 'https://…', 'aria-label': 'Proceed link (optional)' });
-      const rLabel = el('input', { type: 'text', value: f ? f.redirect_label : '', placeholder: 'e.g. Download the guide', 'aria-label': 'Proceed button label' });
+      const rLabel = el('input', { type: 'text', value: f ? f.redirect_label : '', placeholder: 'e.g. Download the guide', 'aria-label': 'Proceed wording' });
+      const rStyle = (f ? f.redirect_style : '') || 'button';
+      const rBtn = el('input', { type: 'radio', name: 'rstyle_' + (f ? f.slug : 'new'), checked: rStyle === 'button' });
+      const rLink = el('input', { type: 'radio', name: 'rstyle_' + (f ? f.slug : 'new'), checked: rStyle === 'link' });
       const out = el('div', { role: 'alert' }), btn = el('button', { type: 'submit', textContent: f ? 'Save form' : 'Create form' });
       const form = el('form', { className: 'wide' }, el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Form name' }), name), el('div', {}, el('label', { textContent: 'Short name (used in the link)' }), slug),
         el('div', {}, el('label', { textContent: 'Heading (optional)' }), title), el('div', {}, el('label', { textContent: 'Intro text (optional)' }), intro), el('div', {}, el('label', { textContent: 'Thank-you text (optional)' }), success)),
         el('h3', { textContent: 'Consent choices this form offers' }), c.purposes.length ? el('div', {}, pBoxes.map(x => x.node)) : el('p', { className: 'mut', textContent: 'This client has no marketing purposes switched on.' }),
         el('h3', { textContent: 'Questions (name and email are always asked)' }), el('div', {}, qBoxes.map(x => x.node)),
-        el('h3', { textContent: 'After someone submits (optional)' }), el('p', { className: 'mut', textContent: 'Show a button on the thank-you screen that sends them somewhere, such as a document to download. It is never automatic — the person has to click it.' }),
-        el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Proceed link' }), rUrl), el('div', {}, el('label', { textContent: 'Button label' }), rLabel)),
+        el('h3', { textContent: 'After someone submits (optional)' }), el('p', { className: 'mut', textContent: 'Filling in a form is usually a trade: the person\'s details for something in return. Show them a way to get it on the thank-you screen. It is never automatic — they have to click it.' }),
+        el('div', { className: 'grid' }, el('div', {}, el('label', { textContent: 'Destination link' }), rUrl), el('div', {}, el('label', { textContent: 'Wording (e.g. "Download the guide")' }), rLabel)),
+        el('label', { className: 'chk' }, rBtn, 'Show as a button'), el('label', { className: 'chk' }, rLink, 'Show as a text link'),
         btn, out);
       form.onsubmit = async ev => {
         ev.preventDefault(); btn.disabled = true; out.replaceChildren();
         const u = await api('form_save', {}, { tenant: scope.value, slug: slug.value.trim(), name: name.value.trim(), purposes: pBoxes.filter(x => x.b.checked).map(x => x.id),
           fields: qBoxes.filter(x => x.b.checked).map(x => x.id), required_extra: qBoxes.filter(x => x.b.checked && x.r.checked).map(x => x.id),
-          title: title.value, intro: intro.value, success: success.value, redirect_url: rUrl.value.trim(), redirect_label: rLabel.value.trim() });
+          title: title.value, intro: intro.value, success: success.value, redirect_url: rUrl.value.trim(), redirect_label: rLabel.value.trim(), redirect_style: rLink.checked ? 'link' : 'button' });
         if (u.ok) { flash('Form saved.'); loadForms(); return; }
         btn.disabled = false; out.append(problems(u));
       };
