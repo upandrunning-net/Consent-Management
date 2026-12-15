@@ -121,9 +121,13 @@ function render() {
     await hold(startedAt);
     const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify(Object.assign({ tenant: TENANT }, body)) }).then(r => r.json()).catch(() => ({ ok: false, error: 'network' }));
     if (res.ok) {
+      const hasRedirect = /^https:\/\//.test(s.redirect_url || '');
+      const isButton = hasRedirect && s.redirect_style !== 'link';
+      const isLink = hasRedirect && s.redirect_style === 'link';
       app.replaceChildren(el('p', { textContent: res.message || 'Thanks.' }),
         ...(res.ref ? [el('p', { className: 'mut', textContent: 'Your reference: ' + res.ref + '. Quote it if you ever ask us about your choices.' })] : []),
-        ...(/^https:\/\//.test(s.redirect_url || '') ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', className: 'btnlink', target: '_top' }))] : []));
+        ...(isButton ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', className: 'btnlink', target: '_top' }))] : []),
+        ...(isLink ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', target: '_top' }))] : []));
       return;
     }
     msg.className = 'err';
