@@ -126,8 +126,12 @@ function render() {
       const isLink = hasRedirect && s.redirect_style === 'link';
       app.replaceChildren(el('p', { textContent: res.message || 'Thanks.' }),
         ...(res.ref ? [el('p', { className: 'mut', textContent: 'Your reference: ' + res.ref + '. Quote it if you ever ask us about your choices.' })] : []),
-        ...(isButton ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', className: 'btnlink', target: '_top' }))] : []),
-        ...(isLink ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', target: '_top' }))] : []));
+        ...(isButton ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', className: 'btnlink', target: '_top', download: '' }))] : []),
+        ...(isLink ? [el('p', {}, el('a', { href: s.redirect_url, textContent: s.redirect_label || 'Proceed', target: '_top', download: '' }))] : []));
+      // 'download' is a best-effort hint only: it reliably forces a download when the file is on this same domain, and is
+      // harmless (ignored) otherwise. Whether a file downloads or opens in-browser is actually controlled by the server
+      // hosting it (the Content-Disposition response header), which is outside what a link on our page can dictate --
+      // especially true on a white-label platform, where every client may host their resource somewhere different.
       return;
     }
     msg.className = 'err';
@@ -293,21 +297,22 @@ async function renderChoices() {                          // opened from the Uns
     const rows = list.map(c => el('tr', {}, el('th', { textContent: c.purpose }),
       el('td', { textContent: c.status === 'Withdrawn' ? 'Withdrawn' : 'Active' }),
       el('td', {}, c.status === 'Withdrawn' ? '' : el('button', { type: 'button', textContent: 'Withdraw', style: 'width:auto;margin:0;padding:6px 12px',
-        onclick: () => act([c.purpose_id]) }))));
-    const all = active.length ? el('button', { type: 'button', textContent: 'Unsubscribe from everything', onclick: () => act('ALL') }) : '';
+        onclick: () => act([c.purpose_id], 'withdraw') }))));
+    const confirmBtn = active.length ? el('button', { type: 'button', textContent: 'Yes, these are correct', onclick: () => act('ALL', 'confirm') }) : '';
+    const all = active.length ? el('button', { type: 'button', textContent: 'Unsubscribe from everything', onclick: () => act('ALL', 'withdraw') }) : '';
     app.replaceChildren(el('h1', { textContent: 'Your choices' }),
       el('p', { textContent: list.length ? 'These are your current choices with ' + data.client_name + '.' : 'You have no marketing choices on record with ' + data.client_name + '.' }),
       note ? el('p', { textContent: note }) : '',
       list.length ? el('div', { className: 'wrap' }, el('table', {}, el('tbody', {}, ...rows))) : '',
-      all, msg,
+      confirmBtn, all, msg,
       el('p', { className: 'mut', style: 'margin-top:16px' }, el('a', { href: '?t=' + encodeURIComponent(TENANT) + '&p=data', textContent: 'Download my data' }), ' · ',
         el('a', { href: '?t=' + encodeURIComponent(TENANT) + '&p=request', textContent: 'Correct or delete my data' })));
   };
-  const act = async purposes => {
+  const act = async (purposes, action) => {
     [...app.querySelectorAll('button')].forEach(b => { b.disabled = true; });
-    const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify({ tenant: TENANT, action: 'withdraw', u: u, k: k, purposes: purposes }) })
+    const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify({ tenant: TENANT, action, u: u, k: k, purposes: purposes }) })
       .then(r => r.json()).catch(() => ({ ok: false, error: 'network' }));
-    if (res.ok) { draw(res.choices, 'Done. Your choices are updated.'); return; }
+    if (res.ok) { draw(res.choices, action === 'confirm' ? 'Thanks, your choices are confirmed.' : 'Done. Your choices are updated.'); return; }
     draw(data.choices, ''); msg.className = 'err';
     msg.textContent = res.error === 'busy' ? 'Too many attempts. Please try again in about an hour.' : 'Something went wrong. Please try again.';
   };
