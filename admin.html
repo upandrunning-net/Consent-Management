@@ -271,7 +271,7 @@ async function dash(note) {
   const newco = ['newco_super', 'newco_support'].includes(me.role);
   const scope = el('select', { 'aria-label': 'Client' }, newco ? el('option', { value: 'all', textContent: 'All clients' }) : null,
     me.tenants.map(t => el('option', { value: t.slug, textContent: t.name })));
-  const dashBox = el('div'), formsBox = el('div'), healthBox = el('div'), detailsBox = el('div'), membersBox = el('div'), logBox = el('div'), msg = el('p', { role: 'status' });
+  const dashBox = el('div'), formsBox = el('div'), importBox = el('div'), healthBox = el('div'), detailsBox = el('div'), membersBox = el('div'), logBox = el('div'), msg = el('p', { role: 'status' });
   const isSuper = me.role === 'newco_super';
   const flash = (text, bad) => { msg.className = bad ? 'err' : 'ok'; msg.textContent = text; };
   const table = (heads, rows) => el('div', { className: 'wrap' }, el('table', {}, el('thead', {}, el('tr', {}, heads.map(h => el('th', { textContent: h })))), el('tbody', {}, rows)));
@@ -534,16 +534,165 @@ async function dash(note) {
     if (r.ok) aEmail.value = '';
     refresh();
   };
+  // ---------- bulk import: CSV upload, column mapping, preview, commit, invite (super admin only) ----------
+  function parseCsv(text) {
+    const rows = []; let row = [], field = '', inQ = false;
+    text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQ) {
+        if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
+        else field += ch;
+      } else if (ch === '"') inQ = true;
+      else if (ch === ',') { row.push(field); field = ''; }
+      else if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else field += ch;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    while (rows.length && rows[rows.length - 1].every(c => c.trim() === '')) rows.pop();
+    if (!rows.length) return { headers: [], rows: [] };
+    return { headers: rows[0].map(h => h.trim()), rows: rows.slice(1) };
+  }
+  function guessMap(header, fields) {
+    const h = header.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (['email', 'emailaddress'].includes(h)) return 'email';
+    if (['name', 'fullname', 'firstname'].includes(h)) return 'name';
+    if (['phone', 'phonenumber', 'mobile', 'cell', 'cellnumber'].includes(h)) return 'phone';
+    if (['whatsapp', 'whatsappnumber'].includes(h)) return 'whatsapp';
+    const f = fields.find(x => x.label.toLowerCase().replace(/[^a-z0-9]/g, '') === h || x.field_id === h);
+    return f ? f.field_id : '';
+  }
+
+  const impState = { parsed: null, mapping: {}, config: null };
+  async function loadImport() {
+    if (scope.value === 'all') return importBox.replaceChildren(el('p', { className: 'mut', textContent: 'Choose a client above to import contacts for it.' }));
+    const r = await api('forms_config', { tenant: scope.value });
+    if (!r.ok) return importBox.replaceChildren(el('p', { className: 'err', textContent: 'You cannot import for this selection.' }));
+    impState.config = r.config;
+    render();
+  }
+
+  function render() {
+    const c = impState.config;
+    const file = el('input', { type: 'file', accept: '.csv,text/csv', 'aria-label': 'CSV file' });
+    const out = el('div', { role: 'alert' });
+    const mapBox = el('div'), noteOut = el('div');
+    file.onchange = () => {
+      const f = file.files[0]; if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const parsed = parseCsv(String(reader.result));
+        if (!parsed.headers.length) { out.replaceChildren(el('p', { className: 'err', textContent: 'Could not read any rows from that file.' })); return; }
+        if (parsed.rows.length > 2000) { out.replaceChildren(el('p', { className: 'err', textContent: 'That file has ' + parsed.rows.length + ' rows. An import is limited to 2000 rows per file — split it and import in batches.' })); return; }
+        impState.parsed = parsed; impState.filename = f.name;
+        impState.mapping = Object.fromEntries(parsed.headers.map(h => [h, guessMap(h, c.fields)]));
+        out.replaceChildren(el('p', { className: 'ok', textContent: parsed.rows.length + ' rows found. Map the columns below, then preview.' }));
+        drawMapping();
+      };
+      reader.readAsText(f);
+    };
+
+    const mapOptions = [['', 'Ignore this column'], ['email', 'Email'], ['name', 'Name'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp number'],
+      ...c.fields.filter(f => !['name', 'email', 'phone', 'whatsapp'].includes(f.field_id)).map(f => [f.field_id, f.label])];
+    function drawMapping() {
+      const sels = impState.parsed.headers.map(h => {
+        const sel = el('select', { 'aria-label': 'Map column: ' + h }, mapOptions.map(([v, l]) => el('option', { value: v, textContent: l })));
+        sel.value = impState.mapping[h] || ''; sel.onchange = () => { impState.mapping[h] = sel.value; };
+        return el('tr', {}, el('td', { textContent: h }), el('td', {}, sel));
+      });
+      const pBoxes = c.purposes.map(p => { const b = el('input', { type: 'checkbox' }); return { id: p.purpose_id, b, node: el('label', { className: 'chk' }, b, el('span', {}, el('b', { textContent: p.purpose }), ' ', el('span', { className: 'mut', textContent: p.wording }))) }; });
+      const note = el('textarea', { rows: 2, 'aria-label': 'Note (internal, e.g. "Migrated from Mailchimp, Jan 2026")' });
+      const pvBtn = el('button', { type: 'submit', textContent: 'Preview import' });
+      const mapForm = el('form', { className: 'wide' },
+        el('h3', { textContent: 'Map your columns' }), table(['Your column', 'Maps to'], sels),
+        el('h3', { textContent: 'This import has a basis for' }), c.purposes.length ? el('div', {}, pBoxes.map(x => x.node)) : el('p', { className: 'mut', textContent: 'This client has no marketing purposes switched on.' }),
+        el('h3', { textContent: 'Note (internal evidence record, e.g. where this list came from)' }), note,
+        pvBtn, noteOut);
+      mapForm.onsubmit = async ev => {
+        ev.preventDefault(); pvBtn.disabled = true; noteOut.replaceChildren();
+        if (!Object.values(impState.mapping).includes('email')) { noteOut.append(el('p', { className: 'err', textContent: 'Map at least one column to Email.' })); pvBtn.disabled = false; return; }
+        const emailCol = Object.keys(impState.mapping).find(h => impState.mapping[h] === 'email');
+        const idx = Object.fromEntries(impState.parsed.headers.map((h, i) => [h, i]));
+        const rows = impState.parsed.rows.map(r => {
+          const data = {};
+          for (const h of impState.parsed.headers) { const m = impState.mapping[h]; if (m && !['email', 'name', 'phone', 'whatsapp'].includes(m)) data[m] = (r[idx[h]] || '').trim(); }
+          const get = key => { const h = Object.keys(impState.mapping).find(x => impState.mapping[x] === key); return h ? (r[idx[h]] || '').trim() : ''; };
+          return { email: get('email'), name: get('name'), phone: get('phone'), whatsapp: get('whatsapp'), data };
+        });
+        const purposes = pBoxes.filter(x => x.b.checked).map(x => x.id);
+        const u = await api('import_preview', {}, { tenant: scope.value, filename: impState.filename, rows, purposes, note: note.value.trim() });
+        if (!u.ok) { pvBtn.disabled = false; noteOut.append(el('p', { className: 'err', textContent: 'Please fix the following:' }), u.problems ? el('ul', {}, u.problems.map(p => el('li', { className: 'err', textContent: p }))) : null); return; }
+        drawPreview(u);
+      };
+      mapBox.replaceChildren(mapForm);
+    }
+
+    function drawPreview(u) {
+      const s = u.summary;
+      const rowsTable = table(['Email', 'Name', 'Status', 'Detail'], u.rows.map(r => el('tr', {},
+        el('td', { textContent: r.email || '—' }), el('td', { textContent: r.name || '' }),
+        el('td', { className: ['suppressed', 'invalid', 'duplicate'].includes(r.status) ? 'err' : r.status === 'existing' ? '' : 'ok', textContent: r.status }),
+        el('td', { textContent: r.reason || (r.status === 'existing' ? 'Already on file — will be merged, not overwritten' : r.status === 'new' ? 'Will be added' : '') }))));
+      const tick = el('input', { type: 'checkbox', 'aria-label': 'I confirm responsibility for this data' });
+      const cBtn = el('button', { type: 'submit', textContent: 'Import ' + (s.new + s.existing) + ' people' });
+      const cOut = el('div', { role: 'alert' });
+      const cForm = el('form', { className: 'wide' },
+        el('p', {}, el('b', { textContent: s.new }), ' new, ', el('b', { textContent: s.existing }), ' existing (will be merged), ',
+          el('b', { textContent: s.suppressed }), ' suppressed (blocked, cannot be overridden), ', el('b', { textContent: s.invalid }), ' invalid, ', el('b', { textContent: s.duplicate }), ' duplicate'),
+        el('div', { className: 'wrap' }, rowsTable),
+        el('label', { className: 'chk' }, tick, 'I confirm ' + (c.name || 'this client') + ' takes responsibility for the lawful basis of this imported data until it is verified via a new submission on this platform.'),
+        cBtn, cOut, el('button', { type: 'button', className: 'plain', textContent: 'Start over', onclick: () => { impState.parsed = null; render(); } }));
+      cForm.onsubmit = async ev => {
+        ev.preventDefault();
+        if (!tick.checked) { cOut.replaceChildren(el('p', { className: 'err', textContent: 'Tick the responsibility confirmation to continue.' })); return; }
+        cBtn.disabled = true;
+        const res = await api('import_commit', {}, { tenant: scope.value, batch_id: u.batch_id, responsibility_accepted: true });
+        if (!res.ok) { cBtn.disabled = false; cOut.replaceChildren(el('p', { className: 'err', textContent: (res.problems && res.problems[0]) || 'Something went wrong. Please try again.' })); return; }
+        impState.parsed = null;
+        flash(res.imported + ' imported, ' + res.merged + ' merged, ' + res.suppressed + ' suppressed, ' + res.invalid + ' invalid skipped, ' + res.duplicate + ' duplicate skipped.');
+        render(); loadHistory();
+      };
+      mapBox.replaceChildren(cForm);
+    }
+
+    const historyBox = el('div');
+    async function loadHistory() {
+      const r = await api('import_list', { tenant: scope.value });
+      if (!r.ok) return historyBox.replaceChildren(el('p', { className: 'err', textContent: 'You cannot view import history for this selection.' }));
+      if (!r.batches.length) return historyBox.replaceChildren(el('p', { className: 'mut', textContent: 'No imports yet for this client.' }));
+      historyBox.replaceChildren(table(['When', 'File', 'Status', 'New', 'Existing', 'Suppressed', 'Invalid', 'Invited', ''], r.batches.map(b => el('tr', {},
+        el('td', { textContent: String(b.created_at).slice(0, 16).replace('T', ' ') }), el('td', { textContent: b.filename || '—' }),
+        el('td', { textContent: b.status }), el('td', { textContent: String(b.summary.new || 0) }), el('td', { textContent: String(b.summary.existing || 0) }),
+        el('td', { textContent: String(b.summary.suppressed || 0) }), el('td', { textContent: String(b.summary.invalid || 0) }),
+        el('td', { textContent: b.status === 'committed' ? (b.imported_count || b.merged_count ? String(b.invited_count || 0) + ' sent' : '—') : '—' }),
+        el('td', {}, b.status === 'draft' ? el('button', { type: 'button', className: 'plain', textContent: 'Discard', onclick: async () => {
+            const u = await api('import_discard', {}, { tenant: scope.value, batch_id: b.id }); flash(u.ok ? 'Discarded.' : 'Something went wrong.', !u.ok); loadHistory(); } })
+          : b.status === 'committed' ? el('button', { type: 'button', className: 'plain', textContent: 'Send invite', onclick: async () => {
+              if (!window.confirm('Email everyone from this import a link to review and confirm their preferences?')) return;
+              const u = await api('import_invite', {}, { tenant: scope.value, batch_id: b.id });
+              flash(u.ok ? u.invited + ' people emailed' + (u.failed ? ', ' + u.failed + ' failed' : '') + '.' : u.error === 'too_many' ? 'Too many people to invite in one go (' + u.count + '). Contact support to send this in parts.' : 'Something went wrong.', !u.ok);
+              loadHistory(); } })
+          : '')))));
+    }
+    loadHistory();
+
+    importBox.replaceChildren(
+      el('p', { className: 'mut', textContent: 'Upload a CSV of existing contacts. Nothing is written until you review and commit. Anyone who previously asked to be deleted is automatically excluded and cannot be re-added.' }),
+      el('label', { textContent: 'CSV file' }), file, out, mapBox,
+      el('h2', { textContent: 'Import history' }), historyBox);
+  }
+
   // ---------- tabs ----------
-  const TABS = [['dashboard', 'Dashboard', true], ['forms', 'Forms', true], ['clients', 'Clients', true], ['team', 'Team', canMembers], ['activity', 'Activity', canLog]].filter(t => t[2]);
+  const TABS = [['dashboard', 'Dashboard', true], ['forms', 'Forms', true], ['import', 'Import', isSuper], ['clients', 'Clients', true], ['team', 'Team', canMembers], ['activity', 'Activity', canLog]].filter(t => t[2]);
   const sections = {
     dashboard: el('div', {}, dashBox, el('h2', { textContent: 'Health' }), healthBox),
     forms: el('div', {}, formsBox),
+    import: el('div', {}, importBox),
     clients: el('div', {}, el('h2', { textContent: 'Client details' }), detailsBox, isSuper ? newClientPanel(n => dash(n)) : null),
     team: el('div', {}, el('h2', { textContent: 'Members' }), membersBox, addForm),
     activity: el('div', {}, el('h2', { textContent: 'Access log' }), logBox),
   };
-  const LOAD = { dashboard: async () => { await loadDashboard(); await loadHealth(); }, forms: loadForms, clients: loadDetails, team: loadMembers, activity: loadLog };
+  const LOAD = { dashboard: async () => { await loadDashboard(); await loadHealth(); }, forms: loadForms, import: loadImport, clients: loadDetails, team: loadMembers, activity: loadLog };
   const tabBtns = {}; let current = 'dashboard'; const fresh = new Set();
   const show = k => {
     current = k;
